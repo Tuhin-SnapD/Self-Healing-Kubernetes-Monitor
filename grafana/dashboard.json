@@ -1,0 +1,61 @@
+{
+  "dashboard": {
+    "title": "Self-Healing K8s Monitor Dashboard",
+    "tags": ["kubernetes", "self-healing", "monitoring"],
+    "timezone": "browser",
+    "schemaVersion": 16,
+    "version": 1,
+    "refresh": "30s",
+    "panels": [
+      {
+        "id": 1,
+        "title": "Pod Restart Rate",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+        "targets": [
+          {
+            "expr": "rate(kube_pod_container_status_restarts_total[5m])",
+            "legendFormat": "{{pod}} - {{namespace}}"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "CPU Usage by Pod",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+        "targets": [
+          {
+            "expr": "rate(container_cpu_usage_seconds_total{container!=\"POD\",container!=\"\"}[5m]) * 100",
+            "legendFormat": "{{pod}} - {{namespace}}"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Memory Usage by Pod",
+        "type": "graph",
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+        "targets": [
+          {
+            "expr": "(container_memory_working_set_bytes{container!=\"POD\",container!=\"\"} / container_spec_memory_limit_bytes) * 100",
+            "legendFormat": "{{pod}} - {{namespace}}"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "Pod Status",
+        "type": "stat",
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+        "targets": [
+          {
+            "expr": "count by (phase) (kube_pod_status_phase)",
+            "legendFormat": "{{phase}}"
+          }
+        ]
+      }
+    ]
+  }
+}
+

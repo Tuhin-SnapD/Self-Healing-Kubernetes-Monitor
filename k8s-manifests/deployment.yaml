@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: self-healing-monitor
+  namespace: monitoring
+  labels:
+    app: self-healing-monitor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: self-healing-monitor
+  template:
+    metadata:
+      labels:
+        app: self-healing-monitor
+    spec:
+      serviceAccountName: self-healing-monitor
+      containers:
+      - name: monitor
+        image: self-healing-monitor:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 5000
+          name: http
+        env:
+        - name: PORT
+          value: "5000"
+        - name: DB_PATH
+          value: "/data/healing_history.db"
+        - name: DEBUG
+          value: "false"
+        volumeMounts:
+        - name: data
+          mountPath: /data
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+      volumes:
+      - name: data
+        emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: self-healing-monitor
+  namespace: monitoring
+  labels:
+    app: self-healing-monitor
+spec:
+  type: ClusterIP
+  ports:
+  - port: 5000
+    targetPort: 5000
+    protocol: TCP
+    name: http
+  selector:
+    app: self-healing-monitor
+
