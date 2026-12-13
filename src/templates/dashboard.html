@@ -76,6 +76,17 @@
     .notice p { margin: 2px 0 0; color: #86652f; font-size: 12px; }
     .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
     .metric-card { min-width: 0; padding: 17px 18px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
+    .inventory { margin-bottom: 18px; }
+    .inventory-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0 1px 12px; }
+    .inventory-heading h2 { margin: 0; color: #233951; font-size: 16px; font-weight: 700; letter-spacing: -.025em; }
+    .inventory-heading p { margin: 3px 0 0; color: var(--muted); font-size: 11px; }
+    .inventory-live { display: inline-flex; align-items: center; gap: 7px; color: #18785f; font-size: 11px; font-weight: 650; white-space: nowrap; }
+    .inventory-live .status-dot { width: 7px; height: 7px; background: #2ca780; box-shadow: 0 0 0 3px rgba(44,167,128,.12); }
+    .inventory-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .inventory-card { padding: 14px 16px 12px; }
+    .inventory-card .metric-value { margin-top: 7px; font-size: 24px; }
+    .inventory-panel .panel-header { min-height: 62px; }
+    .pod-name { display: block; max-width: 240px; overflow: hidden; color: #253a53; font-weight: 660; text-overflow: ellipsis; white-space: nowrap; }
     .metric-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #687a90; font-size: 11px; font-weight: 650; }
     .metric-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #edf3ff; color: #4273c9; }
     .metric-icon svg { width: 15px; height: 15px; }
@@ -132,6 +143,7 @@
       .main { padding-right: 24px; padding-left: 24px; }
       .workspace-grid { grid-template-columns: minmax(0, 1.5fr) minmax(225px, .8fr); }
       .metrics { gap: 10px; }
+      .inventory-grid { gap: 10px; }
       .metric-card { padding: 15px; }
     }
     @media (max-width: 850px) {
@@ -146,6 +158,7 @@
       .side-status { justify-content: center; }
       .side-caption { display: none; }
       .workspace-grid { grid-template-columns: 1fr; }
+      .inventory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .system-panel { order: 2; }
     }
     @media (max-width: 620px) {
@@ -169,6 +182,10 @@
       .panel-header { align-items: flex-start; }
       .panel-link { max-width: 90px; flex: 0 0 auto; padding-top: 2px; overflow-wrap: anywhere; text-align: right; white-space: normal; }
       .metrics, .workspace-grid, .panel { min-width: 0; max-width: 100%; }
+      .inventory-heading { align-items: flex-start; }
+      .inventory-heading .inventory-live { max-width: 92px; white-space: normal; text-align: right; }
+      .inventory-grid { gap: 9px; }
+      .inventory-panel .inventory-source { display: none; }
       .metric-note { overflow-wrap: anywhere; }
       .table-wrap { overflow: visible; }
       table, tbody, tr, td { display: block; width: 100%; }
@@ -181,6 +198,10 @@
       .target-name { max-width: none; white-space: normal; overflow-wrap: anywhere; }
       .action-name { white-space: normal; }
       .footer { flex-direction: column; }
+    }
+    @media (max-width: 520px) {
+      .metrics, .inventory-grid { grid-template-columns: minmax(0, 1fr); }
+      .inventory-heading .inventory-live, .inventory-card .metric-head > span:last-child { display: none; }
     }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
   </style>
@@ -260,6 +281,43 @@
           <div class="metric-head"><span>Success rate</span><span class="metric-icon amber"><svg viewBox="0 0 24 24" fill="none"><path d="M4 17.5 9 12l3.5 3.5L20 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
           <div class="metric-value">{{ "%.1f"|format(stats.success_rate) }}%</div><div class="metric-note">Successful actions / total actions</div>
         </article>
+      </section>
+
+      <section class="inventory" aria-labelledby="inventory-title">
+        <header class="inventory-heading">
+          <div><h2 id="inventory-title">Live cluster inventory</h2><p>Current workload state read directly from Kubernetes.</p></div>
+          {% if cluster_overview %}<span class="inventory-live"><span class="status-dot" aria-hidden="true"></span>Live snapshot</span>{% endif %}
+        </header>
+        {% if cluster_overview %}
+        <div class="inventory-grid" aria-label="Live cluster totals">
+          <article class="metric-card inventory-card"><div class="metric-head"><span>Pods</span><span>{{ cluster_overview.node_count }} node{{ '' if cluster_overview.node_count == 1 else 's' }}</span></div><div class="metric-value">{{ cluster_overview.pod_count }}</div><div class="metric-note">Across {{ cluster_overview.namespace_count }} active namespaces on {{ cluster_overview.node_count }} node{{ '' if cluster_overview.node_count == 1 else 's' }}</div></article>
+          <article class="metric-card inventory-card"><div class="metric-head"><span>Ready pods</span><span class="component-state {{ 'available' if cluster_overview.ready_pods == cluster_overview.pod_count else 'unavailable' }}"><span class="status-dot" aria-hidden="true"></span>{{ cluster_overview.ready_pods }} / {{ cluster_overview.pod_count }}</span></div><div class="metric-value">{{ cluster_overview.ready_pods }}</div><div class="metric-note">{{ cluster_overview.attention_pods }} need attention</div></article>
+          <article class="metric-card inventory-card"><div class="metric-head"><span>Deployments</span><span>{{ cluster_overview.ready_deployments }} / {{ cluster_overview.deployment_count }} ready</span></div><div class="metric-value">{{ cluster_overview.deployment_count }}</div><div class="metric-note">{{ cluster_overview.ready_deployments }} / {{ cluster_overview.deployment_count }} deployments ready</div></article>
+          <article class="metric-card inventory-card"><div class="metric-head"><span>Container restarts</span><span>Live total</span></div><div class="metric-value">{{ cluster_overview.restart_count }}</div><div class="metric-note">Current pod restart counters</div></article>
+        </div>
+        <section class="panel inventory-panel" aria-labelledby="pods-title">
+          <header class="panel-header"><div><h2 class="panel-title" id="pods-title">Current pods</h2><p class="panel-subtitle">Showing {{ cluster_overview.pods|length }} of {{ cluster_overview.pod_count }} · refreshed {{ cluster_overview.updated_at }}</p></div><span class="panel-subtitle inventory-source">Live Kubernetes API</span></header>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Pod</th><th scope="col">Namespace</th><th scope="col">State</th><th scope="col">Ready containers</th><th scope="col">Restarts</th><th scope="col">Node</th></tr></thead>
+              <tbody>
+                {% for pod in cluster_overview.pods %}
+                <tr>
+                  <td data-label="Pod"><span class="pod-name" title="{{ pod.name }}">{{ pod.name }}</span></td>
+                  <td data-label="Namespace">{{ pod.namespace }}</td>
+                  <td data-label="State"><span class="result-pill {{ 'result-success' if pod.ready else ('result-failed' if pod.status in ['Failed', 'Not ready', 'Terminating'] else 'result-warning') }}">{{ pod.status }}</span></td>
+                  <td data-label="Ready containers">{{ pod.ready_containers }} / {{ pod.total_containers }}</td>
+                  <td data-label="Restarts">{{ pod.restart_count }}</td>
+                  <td data-label="Node">{{ pod.node }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        {% else %}
+        <section class="panel empty-state"><h3>Live cluster data unavailable</h3><p>Connect the monitor to Kubernetes to see current pods, deployment readiness, and restart counts.</p></section>
+        {% endif %}
       </section>
 
       <div class="workspace-grid">

@@ -7,8 +7,10 @@ a local Minikube workflow for development.
 
 ## Screenshots
 
-The operator view brings cluster connectivity, healing readiness, action outcomes,
-and recent recovery activity into one responsive dashboard.
+The operator view brings live Kubernetes pod health, deployment readiness, container
+restarts, healing readiness, action outcomes, and recovery history into one responsive
+dashboard. Live inventory is read from the Kubernetes API; healing history remains
+the actual actions recorded by the monitor.
 
 ### Dashboard
 
@@ -16,8 +18,8 @@ and recent recovery activity into one responsive dashboard.
 
 ### Mobile dashboard
 
-The layout adapts for smaller screens, including a readable, labeled healing activity
-view.
+The layout adapts for smaller screens, with stacked live inventory cards and a labeled
+pod and healing activity view.
 
 ![Self-Healing Kubernetes Monitor mobile dashboard](screenshots/dashboard-mobile.png)
 
@@ -32,9 +34,36 @@ view.
   to a prior ReplicaSet revision.
 - Prometheus rules for pod restarts, pod readiness, and deployment replica health.
 - SQLite action history and statistics API.
+- Live pod, deployment, namespace, node, readiness, and restart inventory from the
+  Kubernetes API.
 - Readiness and liveness endpoints suitable for Kubernetes probes.
 - Local dashboard mode when Kubernetes is not configured. Healing remains disabled
   until the service can reach a cluster.
+
+## Dashboard data
+
+The overview keeps **live cluster state** separate from **recorded healing activity**:
+
+- The inventory is read from the Kubernetes API when the dashboard is rendered. It
+  reports pod count, ready pods, pods needing attention, deployment readiness, active
+  namespaces, nodes hosting pods, and current container restart counters.
+- Pod readiness means the pod is in the `Running` phase and all regular containers
+  report ready. `Pending`, `Failed`, `Unknown`, `Terminating`, and running-but-not-ready
+  pods are counted as needing attention. Completed (`Succeeded`) pods are not treated
+  as failures.
+- The pod table shows up to 10 pods. Pods needing attention appear first, followed by
+  pods with the highest restart count. The summary counts still include the full
+  cluster inventory.
+- Inventory reads are read-only. They use the service account's existing permissions
+  to list pods and namespaces and read deployments; they do not create alerts or
+  change workloads.
+- Healing totals and the recent-action table come from real webhook attempts persisted
+  in SQLite. The dashboard does not add sample healing records. Its automatic refresh
+  runs every 30 seconds, while the API snapshot is recalculated on each request.
+
+If Kubernetes credentials or the API are unavailable, the inventory is omitted and
+the dashboard continues to show the available healing history. In `/api/stats`, the
+`cluster` property is `null` in that case.
 
 ## Architecture
 
@@ -181,11 +210,44 @@ multi-writer database.
 | `GET` | `/ready` | Readiness status; requires working Kubernetes integration. |
 | `POST` | `/webhook` | Alertmanager JSON webhook. |
 | `GET` | `/api/history?limit=100` | Recent healing actions. |
-| `GET` | `/api/stats` | Action totals, success rate, and issue counts. |
+| `GET` | `/api/stats` | Action totals, success rate, issue counts, and a live cluster inventory snapshot when Kubernetes is connected. |
 
 The webhook expects an Alertmanager payload with `status: "firing"` and an `alerts`
 array. Each alert should include `labels.alertname`, `labels.namespace`, and either
 `labels.pod` or `labels.deployment` for the relevant operation.
+
+The statistics response combines SQLite-backed action totals with a live `cluster`
+snapshot. For example, the cluster object includes:
+
+```json
+{
+  "updated_at": "2026-12-13T16:46:48Z",
+  "pod_count": 12,
+  "ready_pods": 12,
+  "attention_pods": 0,
+  "restart_count": 1,
+  "deployment_count": 6,
+  "ready_deployments": 6,
+  "namespace_count": 5,
+  "node_count": 1,
+  "pods": [
+    {
+      "name": "kube-apiserver-self-healing",
+      "namespace": "kube-system",
+      "status": "Running",
+      "ready": true,
+      "ready_containers": 1,
+      "total_containers": 1,
+      "restart_count": 1,
+      "node": "self-healing"
+    }
+  ]
+}
+```
+
+These values are an example from the local Minikube cluster and will change as the
+cluster changes. The `pods` list is capped at 10 rows; the aggregate counts cover all
+pods, deployments, namespaces, and assigned nodes visible to the service account.
 
 ## Healing behavior
 
