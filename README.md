@@ -7,9 +7,19 @@ a local Minikube workflow for development.
 
 ## Screenshots
 
+The operator view brings cluster connectivity, healing readiness, action outcomes,
+and recent recovery activity into one responsive dashboard.
+
 ### Dashboard
 
 ![Self-Healing Kubernetes Monitor dashboard](screenshots/dashboard-overview.png)
+
+### Mobile dashboard
+
+The layout adapts for smaller screens, including a readable, labeled healing activity
+view.
+
+![Self-Healing Kubernetes Monitor mobile dashboard](screenshots/dashboard-mobile.png)
 
 ### Prometheus target health
 

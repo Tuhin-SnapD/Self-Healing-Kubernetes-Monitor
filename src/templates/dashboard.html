@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Cluster health · Self-Healing Monitor</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172b45;
+      --muted: #718096;
+      --line: #e5ebf2;
+      --surface: #fff;
+      --canvas: #f4f7fb;
+      --nav: #132238;
+      --nav-muted: #9baabd;
+      --blue: #2563eb;
+      --green: #13856a;
+      --amber: #a8650b;
+      --red: #c2414c;
+      --shadow: 0 8px 24px rgba(20, 42, 70, .045);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    button, a { font: inherit; }
+    a { color: inherit; text-decoration: none; }
+    button:focus-visible, a:focus-visible { outline: 3px solid #93b4ff; outline-offset: 3px; }
+    .app-shell { min-height: 100vh; display: grid; grid-template-columns: 248px minmax(0, 1fr); }
+    .sidebar {
+      min-height: 100vh; padding: 24px 16px 18px; background: var(--nav); color: #eef4fb;
+      display: flex; flex-direction: column;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; padding: 2px 10px 28px; }
+    .brand-mark { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: #285cba; color: #fff; }
+    .brand-mark svg { width: 20px; height: 20px; }
+    .brand-copy { display: flex; flex-direction: column; }
+    .brand-name { display: block; font-size: 14px; font-weight: 680; letter-spacing: -.015em; line-height: 1.2; }
+    .brand-subtitle { display: block; margin-top: 4px; color: #9baabd; font-size: 11px; }
+    .nav-label { padding: 0 12px 8px; color: #8292a7; font-size: 10px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+    .nav-list { display: grid; gap: 5px; }
+    .nav-item { min-height: 40px; display: flex; align-items: center; gap: 11px; padding: 0 12px; border-radius: 8px; color: var(--nav-muted); font-size: 13px; }
+    .nav-item svg { width: 17px; height: 17px; flex: 0 0 auto; }
+    .nav-item.active { background: #203754; color: #fff; box-shadow: inset 2px 0 #67a0ff; }
+    .nav-item:not(.active):hover { color: #fff; background: rgba(255,255,255,.06); }
+    .sidebar-bottom { margin-top: auto; padding: 16px 11px 4px; border-top: 1px solid rgba(255,255,255,.1); }
+    .side-status { display: flex; align-items: center; gap: 9px; color: #d5dfeb; font-size: 12px; font-weight: 600; }
+    .side-caption { padding: 7px 0 0 18px; color: #8292a7; font-size: 11px; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #e0a23a; box-shadow: 0 0 0 3px rgba(224,162,58,.13); flex: 0 0 auto; }
+    .status-dot.connected { background: #38c39b; box-shadow: 0 0 0 3px rgba(56,195,155,.13); }
+    .main { min-width: 0; padding: 0 36px 38px; }
+    .topbar { min-height: 70px; display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--line); }
+    .breadcrumbs { color: var(--muted); font-size: 12px; }
+    .breadcrumbs strong { color: #344a63; font-weight: 620; }
+    .top-actions { display: flex; align-items: center; gap: 14px; }
+    .connection-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 11px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); color: #52647a; font-size: 11px; font-weight: 650; }
+    .connection-pill .status-dot { width: 7px; height: 7px; }
+    .refresh-button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; border: 1px solid #d8e1ed; border-radius: 7px; padding: 0 11px; background: #fff; color: #344a63; cursor: pointer; font-size: 12px; font-weight: 650; }
+    .refresh-button:hover { background: #f8faff; border-color: #b9c9df; }
+    .refresh-button svg { width: 14px; height: 14px; }
+    .page-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; padding: 30px 0 20px; }
+    .eyebrow { margin: 0 0 5px; color: var(--blue); font-size: 10px; font-weight: 760; letter-spacing: .12em; text-transform: uppercase; }
+    h1 { margin: 0; color: #1b3049; font-size: clamp(24px, 3vw, 30px); font-weight: 710; letter-spacing: -.04em; line-height: 1.2; }
+    .page-description { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+    .updated { color: #8492a4; font-size: 11px; white-space: nowrap; }
+    .notice { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 18px; padding: 13px 15px; border: 1px solid #f0d9aa; border-radius: 9px; background: #fffaf0; color: #6d4a16; }
+    .notice-icon { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #f5e5c6; color: #9a650e; font-size: 12px; font-weight: 800; flex: 0 0 auto; }
+    .notice strong { display: block; font-size: 12px; font-weight: 700; }
+    .notice p { margin: 2px 0 0; color: #86652f; font-size: 12px; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .metric-card { min-width: 0; padding: 17px 18px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
+    .metric-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #687a90; font-size: 11px; font-weight: 650; }
+    .metric-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #edf3ff; color: #4273c9; }
+    .metric-icon svg { width: 15px; height: 15px; }
+    .metric-icon.green { color: #168567; background: #e8f6f1; }
+    .metric-icon.red { color: #be4c55; background: #fff0ef; }
+    .metric-icon.amber { color: #a96b12; background: #fff5df; }
+    .metric-value { margin-top: 10px; color: #1d324b; font-size: 28px; font-weight: 730; letter-spacing: -.04em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+    .metric-note { margin-top: 6px; color: #8996a6; font-size: 11px; }
+    .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(250px, .85fr); gap: 16px; align-items: start; }
+    .panel { min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
+    .panel-header { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 18px; border-bottom: 1px solid #edf1f6; }
+    .panel-title { margin: 0; color: #233951; font-size: 14px; font-weight: 690; letter-spacing: -.01em; }
+    .panel-subtitle { margin: 3px 0 0; color: #8492a4; font-size: 11px; }
+    .panel-link { color: #3469bd; font-size: 11px; font-weight: 650; white-space: nowrap; }
+    .panel-link:hover { color: #174b9b; text-decoration: underline; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    thead th { padding: 10px 14px; background: #fafbfd; color: #7c899a; font-size: 9px; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; white-space: nowrap; }
+    tbody td { padding: 12px 14px; border-top: 1px solid #edf1f6; color: #4a5e74; font-size: 11px; vertical-align: middle; }
+    tbody tr:hover { background: #fbfcfe; }
+    .time-cell { min-width: 138px; color: #75849a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .alert-name { color: #253a53; font-size: 11px; font-weight: 680; white-space: nowrap; }
+    .target-name { display: block; max-width: 175px; overflow: hidden; color: #30465f; font-weight: 630; text-overflow: ellipsis; white-space: nowrap; }
+    .target-namespace { display: block; margin-top: 2px; color: #8492a4; font-size: 10px; }
+    .issue-label { display: inline-block; padding: 3px 7px; border-radius: 5px; background: #f0f4f9; color: #62748a; font-size: 10px; white-space: nowrap; }
+    .action-name { color: #4e6279; white-space: nowrap; }
+    .result-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 99px; font-size: 10px; font-weight: 700; text-transform: capitalize; white-space: nowrap; }
+    .result-pill::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+    .result-success { background: #e9f7f1; color: #16775e; }
+    .result-failed { background: #fff0ef; color: #b6454e; }
+    .result-warning { background: #fff6e4; color: #9b6515; }
+    .empty-state { display: grid; justify-items: center; text-align: center; padding: 38px 20px 42px; }
+    .empty-icon { display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: 12px; border: 1px solid #e4ebf4; border-radius: 12px; background: #f8faff; color: #6e86a4; }
+    .empty-icon svg { width: 20px; height: 20px; }
+    .empty-state h3 { margin: 0; color: #344a63; font-size: 13px; font-weight: 690; }
+    .empty-state p { max-width: 290px; margin: 5px 0 0; color: #8290a1; font-size: 11px; }
+    .system-panel { padding-bottom: 5px; }
+    .component-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 17px; border-bottom: 1px solid #edf1f6; }
+    .component-row:last-child { border-bottom: 0; }
+    .component-name { display: flex; align-items: center; gap: 9px; color: #43586e; font-size: 11px; font-weight: 620; }
+    .component-name svg { width: 15px; height: 15px; color: #8392a4; }
+    .component-state { display: inline-flex; align-items: center; gap: 6px; color: #718096; font-size: 10px; white-space: nowrap; }
+    .component-state .status-dot { width: 6px; height: 6px; box-shadow: none; }
+    .component-state.available { color: #18785f; }
+    .component-state.available .status-dot { background: #2ca780; }
+    .component-state.unavailable { color: #9b6515; }
+    .component-state.unavailable .status-dot { background: #d59a36; }
+    .breakdown { padding: 16px 17px 12px; }
+    .breakdown-title { margin: 0 0 11px; color: #697b90; font-size: 10px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+    .breakdown-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; color: #60738a; font-size: 11px; }
+    .breakdown-count { color: #314861; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .footer { display: flex; justify-content: space-between; gap: 12px; padding: 20px 2px 0; color: #91a0b0; font-size: 10px; }
+    @media (max-width: 1120px) {
+      .main { padding-right: 24px; padding-left: 24px; }
+      .workspace-grid { grid-template-columns: minmax(0, 1.5fr) minmax(225px, .8fr); }
+      .metrics { gap: 10px; }
+      .metric-card { padding: 15px; }
+    }
+    @media (max-width: 850px) {
+      .app-shell { grid-template-columns: 74px minmax(0, 1fr); }
+      .sidebar { align-items: center; padding-right: 9px; padding-left: 9px; }
+      .brand { justify-content: center; padding: 2px 0 28px; }
+      .brand-copy, .nav-label, .nav-text, .sidebar-bottom .side-copy { display: none; }
+      .nav-list { width: 100%; }
+      .nav-item { justify-content: center; padding: 0; }
+      .nav-item svg { width: 19px; height: 19px; }
+      .sidebar-bottom { width: 100%; padding: 16px 0 4px; }
+      .side-status { justify-content: center; }
+      .side-caption { display: none; }
+      .workspace-grid { grid-template-columns: 1fr; }
+      .system-panel { order: 2; }
+    }
+    @media (max-width: 620px) {
+      html, body { width: 100%; max-width: 100%; overflow-x: hidden; }
+      .app-shell { display: block; }
+      .sidebar { min-height: 0; flex-direction: row; justify-content: space-between; padding: 10px 14px; }
+      .brand { padding: 0; }
+      .brand-copy { display: block; }
+      .nav-label, .nav-list, .sidebar-bottom { display: none; }
+      .main { width: 100%; max-width: 100vw; min-width: 0; padding: 0 16px 28px; }
+      .topbar { min-height: 58px; }
+      .breadcrumbs { display: none; }
+      .page-heading { align-items: flex-start; flex-direction: column; padding: 24px 0 16px; }
+      .updated { white-space: normal; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .metric-card { padding: 13px; }
+      .metric-value { font-size: 24px; }
+      .connection-pill { max-width: 145px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .panel-header { min-width: 0; gap: 8px; padding: 13px 14px; }
+      .panel-header > div { min-width: 0; }
+      .panel-header { align-items: flex-start; }
+      .panel-link { max-width: 90px; flex: 0 0 auto; padding-top: 2px; overflow-wrap: anywhere; text-align: right; white-space: normal; }
+      .metrics, .workspace-grid, .panel { min-width: 0; max-width: 100%; }
+      .metric-note { overflow-wrap: anywhere; }
+      .table-wrap { overflow: visible; }
+      table, tbody, tr, td { display: block; width: 100%; }
+      thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+      tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 12px; padding: 9px 10px; border-top: 1px solid #edf1f6; }
+      tbody td { min-width: 0; padding: 4px 2px; border: 0; overflow-wrap: anywhere; }
+      tbody td::before { display: block; margin-bottom: 2px; color: #8794a4; content: attr(data-label); font-size: 8px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+      .time-cell { min-width: 0; white-space: normal; }
+      .alert-name { white-space: normal; }
+      .target-name { max-width: none; white-space: normal; overflow-wrap: anywhere; }
+      .action-name { white-space: normal; }
+      .footer { flex-direction: column; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Primary navigation">
+      <a class="brand" href="/" aria-label="Self-Healing Monitor home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M5 8.5A7.5 7.5 0 0 1 18.2 6M19 4v3.5h-3.5M19 15.5A7.5 7.5 0 0 1 5.8 18M5 20v-3.5h3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span class="brand-copy"><span class="brand-name">Self-Healing<br>Monitor</span><span class="brand-subtitle">Kubernetes operations</span></span>
+      </a>
+      <div class="nav-label">Workspace</div>
+      <nav class="nav-list">
+        <a class="nav-item active" href="#overview" aria-current="page">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.4" stroke="currentColor" stroke-width="1.7"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.4" stroke="currentColor" stroke-width="1.7"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.4" stroke="currentColor" stroke-width="1.7"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.4" stroke="currentColor" stroke-width="1.7"/></svg>
+          <span class="nav-text">Overview</span>
+        </a>
+        <a class="nav-item" href="#activity">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 5.5h16M4 12h16M4 18.5h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="5.5" r="1.5" fill="var(--nav)" stroke="currentColor" stroke-width="1.5"/><circle cx="15" cy="12" r="1.5" fill="var(--nav)" stroke="currentColor" stroke-width="1.5"/></svg>
+          <span class="nav-text">Healing activity</span>
+        </a>
+        <a class="nav-item" href="/api/stats">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 19.5h16M6.5 16V11M12 16V5.5M17.5 16V8.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span class="nav-text">Statistics API</span>
+        </a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="side-status"><span class="status-dot {{ 'connected' if healing_enabled else '' }}" aria-hidden="true"></span><span class="side-copy">{{ 'Cluster connected' if healing_enabled else 'Local mode' }}</span></div>
+        <div class="side-caption">{{ 'Healing enabled' if healing_enabled else 'Healing unavailable' }}</div>
+      </div>
+    </aside>
+
+    <main class="main" id="overview">
+      <header class="topbar">
+        <div class="breadcrumbs">Operations <span aria-hidden="true">/</span> <strong>Overview</strong></div>
+        <div class="top-actions">
+          <span class="connection-pill"><span class="status-dot {{ 'connected' if healing_enabled else '' }}" aria-hidden="true"></span>{{ 'Kubernetes connected' if healing_enabled else 'Kubernetes unavailable' }}</span>
+          <button class="refresh-button" type="button" onclick="window.location.reload()" aria-label="Refresh dashboard">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.7-3L4 10M4 5v5h5M4 13a8 8 0 0 0 14.7 3L20 14m0 5v-5h-5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Refresh
+          </button>
+        </div>
+      </header>
+
+      <section class="page-heading" aria-labelledby="page-title">
+        <div>
+          <p class="eyebrow">Cluster monitor</p>
+          <h1 id="page-title">Cluster health</h1>
+          <p class="page-description">Recovery activity and service status for your Kubernetes workloads.</p>
+        </div>
+        <div class="updated">Updates automatically every 30 seconds</div>
+      </section>
+
+      {% if not healing_enabled %}
+      <section class="notice" role="status">
+        <span class="notice-icon" aria-hidden="true">!</span>
+        <div><strong>Healing is not connected</strong><p>The dashboard and history are available. Configure Kubernetes credentials to enable recovery actions.</p></div>
+      </section>
+      {% endif %}
+
+      <section class="metrics" aria-label="Healing action summary">
+        <article class="metric-card">
+          <div class="metric-head"><span>Total Actions</span><span class="metric-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M5 8.5A7.5 7.5 0 0 1 18.2 6M19 4v3.5h-3.5M19 15.5A7.5 7.5 0 0 1 5.8 18M5 20v-3.5h3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+          <div class="metric-value">{{ stats.total_actions }}</div><div class="metric-note">Recorded recovery attempts</div>
+        </article>
+        <article class="metric-card">
+          <div class="metric-head"><span>Successful</span><span class="metric-icon green"><svg viewBox="0 0 24 24" fill="none"><path d="m5 12.5 4.4 4.2L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+          <div class="metric-value">{{ stats.successful_actions }}</div><div class="metric-note">Actions completed successfully</div>
+        </article>
+        <article class="metric-card">
+          <div class="metric-head"><span>Failed</span><span class="metric-icon red"><svg viewBox="0 0 24 24" fill="none"><path d="m7 7 10 10M17 7 7 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span></div>
+          <div class="metric-value">{{ stats.failed_actions }}</div><div class="metric-note">Actions that need attention</div>
+        </article>
+        <article class="metric-card">
+          <div class="metric-head"><span>Success rate</span><span class="metric-icon amber"><svg viewBox="0 0 24 24" fill="none"><path d="M4 17.5 9 12l3.5 3.5L20 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+          <div class="metric-value">{{ "%.1f"|format(stats.success_rate) }}%</div><div class="metric-note">Successful actions / total actions</div>
+        </article>
+      </section>
+
+      <div class="workspace-grid">
+        <section class="panel" id="activity" aria-labelledby="activity-title">
+          <header class="panel-header">
+            <div><h2 class="panel-title" id="activity-title">Recent healing actions</h2><p class="panel-subtitle">Latest {{ history|length }} events · newest first</p></div>
+            <a class="panel-link" href="/api/history?limit=100">View history API <span aria-hidden="true">↗</span></a>
+          </header>
+          {% if history %}
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Time</th><th scope="col">Alert</th><th scope="col">Target</th><th scope="col">Issue</th><th scope="col">Action</th><th scope="col">Result</th></tr></thead>
+              <tbody>
+                {% for action in history %}
+                <tr>
+                  <td class="time-cell" data-label="Time">{{ action.timestamp | replace('T', ' ') | truncate(19, true, '') }}</td>
+                  <td data-label="Alert"><span class="alert-name">{{ action.alert_name }}</span></td>
+                  <td data-label="Target"><span class="target-name" title="{{ action.pod_name or action.deployment_name or 'N/A' }}">{{ action.pod_name or action.deployment_name or 'N/A' }}</span><span class="target-namespace">{{ action.namespace or 'No namespace' }}</span></td>
+                  <td data-label="Issue"><span class="issue-label">{{ action.issue_type | replace('_', ' ') }}</span></td>
+                  <td data-label="Action"><span class="action-name">{{ action.action_taken | replace('_', ' ') }}</span></td>
+                  <td data-label="Result"><span class="result-pill result-{{ action.status|lower }}">{{ action.status }}</span></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="empty-state">
+            <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m4.5 7.8 7.5 4.3 7.5-4.3M12 12v8.5" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span>
+            <h3>No healing actions recorded</h3>
+            <p>When Alertmanager sends a firing alert, its recovery attempt and result will appear here.</p>
+          </div>
+          {% endif %}
+        </section>
+
+        <aside class="panel system-panel" aria-labelledby="system-title">
+          <header class="panel-header"><div><h2 class="panel-title" id="system-title">System status</h2><p class="panel-subtitle">Components required for recovery</p></div></header>
+          <div class="component-row"><span class="component-name"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3 4.5 7.2v9.6L12 21l7.5-4.2V7.2L12 3Z" stroke="currentColor" stroke-width="1.6"/><path d="m8.5 9 3.5-2 3.5 2v4l-3.5 2-3.5-2V9Z" stroke="currentColor" stroke-width="1.6"/></svg>Kubernetes API</span><span class="component-state {{ 'available' if kubernetes_connected else 'unavailable' }}"><span class="status-dot" aria-hidden="true"></span>{{ 'Connected' if kubernetes_connected else 'Unavailable' }}</span></div>
+          <div class="component-row"><span class="component-name"><svg viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="5.5" rx="7.5" ry="3" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 5.5v6.5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V5.5M4.5 12v6.5c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V12" stroke="currentColor" stroke-width="1.6"/></svg>Action database</span><span class="component-state {{ 'available' if database_ready else 'unavailable' }}"><span class="status-dot" aria-hidden="true"></span>{{ 'Available' if database_ready else 'Unavailable' }}</span></div>
+          <div class="component-row"><span class="component-name"><svg viewBox="0 0 24 24" fill="none"><path d="M4 19.5h16M6.5 16V11M12 16V5.5M17.5 16V8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>Healing handler</span><span class="component-state {{ 'available' if healing_enabled else 'unavailable' }}"><span class="status-dot" aria-hidden="true"></span>{{ 'Ready' if healing_enabled else 'Disabled' }}</span></div>
+          <div class="breakdown">
+            <h3 class="breakdown-title">Issues handled</h3>
+            {% if stats.issue_breakdown %}
+              {% for issue, count in stats.issue_breakdown.items() %}<div class="breakdown-row"><span>{{ issue | replace('_', ' ') }}</span><span class="breakdown-count">{{ count }}</span></div>{% endfor %}
+            {% else %}
+              <div class="breakdown-row"><span>No issue history yet</span><span class="breakdown-count">—</span></div>
+            {% endif %}
+          </div>
+        </aside>
+      </div>
+
+      <footer class="footer"><span>Self-Healing Kubernetes Monitor</span><span>Health checks: <a class="panel-link" href="/health">/health</a> · <a class="panel-link" href="/ready">/ready</a></span></footer>
+    </main>
+  </div>
+  <script>window.setInterval(() => window.location.reload(), 30000);</script>
+</body>
+</html>
