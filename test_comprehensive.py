@@ -489,7 +489,7 @@ class TestIntegration(unittest.TestCase):
                                 content_type='application/json')
         
         # Check response
-        self.assertIn(response.status_code, [200, 500])
+        self.assertIn(response.status_code, [200, 500, 503])
         
         # Verify API endpoints work
         stats_response = self.app.get('/api/stats')

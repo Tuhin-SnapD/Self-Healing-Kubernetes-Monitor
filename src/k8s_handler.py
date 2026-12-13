@@ -125,50 +125,41 @@ class KubernetesHandler:
         """Rollback a deployment to the previous revision."""
         try:
             logger.info(f"Rolling back deployment {deployment_name} in namespace {namespace}")
-            
-            # Get deployment rollout history
-            from kubernetes.client import V1DeploymentRollback
-            
-            # Use kubectl rollout undo equivalent
-            # We'll use the API to get revisions and rollback
+
             deployment = self.apps_v1.read_namespaced_deployment(
                 name=deployment_name,
                 namespace=namespace
             )
-            
-            # Get replica sets for this deployment
             labels = deployment.spec.selector.match_labels
             label_selector = ','.join([f"{k}={v}" for k, v in labels.items()])
-            
             replica_sets = self.apps_v1.list_namespaced_replica_set(
                 namespace=namespace,
                 label_selector=label_selector
             )
-            
-            if len(replica_sets.items) < 2:
-                return False, "No previous revision found to rollback to"
-            
-            # Find the previous replica set (not the current one)
-            current_rs = None
-            for rs in replica_sets.items:
-                if rs.metadata.owner_references:
-                    for owner in rs.metadata.owner_references:
-                        if owner.kind == 'Deployment' and owner.name == deployment_name:
-                            if rs.status.replicas > 0:
-                                current_rs = rs
-                                break
-            
-            # Get the previous replica set
-            previous_rs = None
-            for rs in replica_sets.items:
-                if rs.metadata.name != current_rs.metadata.name:
-                    previous_rs = rs
-                    break
-            
-            if not previous_rs:
+
+            owned_revisions = []
+            for replica_set in replica_sets.items:
+                owners = replica_set.metadata.owner_references or []
+                if not any(owner.kind == 'Deployment' and owner.name == deployment_name for owner in owners):
+                    continue
+                annotations = replica_set.metadata.annotations or {}
+                revision = annotations.get('deployment.kubernetes.io/revision')
+                if revision is not None:
+                    owned_revisions.append((int(revision), replica_set))
+
+            if len(owned_revisions) < 2:
                 return False, "Could not find previous revision"
-            
-            # Update deployment to use previous replica set's template
+
+            current_revision = int(
+                (deployment.metadata.annotations or {}).get('deployment.kubernetes.io/revision', 0)
+            )
+            prior_revisions = [item for item in owned_revisions if item[0] < current_revision]
+            if prior_revisions:
+                previous_rs = max(prior_revisions, key=lambda item: item[0])[1]
+            else:
+                ordered = sorted(owned_revisions, key=lambda item: item[0], reverse=True)
+                previous_rs = ordered[1][1]
+
             deployment.spec.template = previous_rs.spec.template
             self.apps_v1.patch_namespaced_deployment(
                 name=deployment_name,
@@ -177,8 +168,9 @@ class KubernetesHandler:
             )
             
             return True, f"Deployment {deployment_name} rolled back to previous revision"
-        except ApiException as e:
-            error_msg = f"Failed to rollback deployment {deployment_name}: {e.reason}"
+        except Exception as e:
+            reason = e.reason if isinstance(e, ApiException) else str(e)
+            error_msg = f"Failed to rollback deployment {deployment_name}: {reason}"
             logger.error(error_msg)
             return False, error_msg
     

@@ -6,7 +6,9 @@ __pycache__/
 .Python
 env/
 venv/
+.venv/
 ENV/
+tools/minikube.exe
 build/
 develop-eggs/
 dist/

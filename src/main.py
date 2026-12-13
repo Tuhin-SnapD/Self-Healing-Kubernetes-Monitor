@@ -8,13 +8,19 @@ from flask import Flask, request, jsonify, render_template_string
 from datetime import datetime
 try:
     from .alert_handler import AlertHandler
-    from .k8s_handler import KubernetesHandler
     from .db import HealingDB
 except ImportError:
     # For direct execution
     from alert_handler import AlertHandler
-    from k8s_handler import KubernetesHandler
     from db import HealingDB
+
+try:
+    from .k8s_handler import KubernetesHandler
+except ImportError as exc:
+    KubernetesHandler = None
+    K8S_IMPORT_ERROR = exc
+else:
+    K8S_IMPORT_ERROR = None
 
 # Configure logging
 logging.basicConfig(
@@ -25,17 +31,29 @@ logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 
-# Initialize handlers
+# Initialize the database independently so the dashboard and history API can
+# run locally even when no Kubernetes cluster is configured.
+db = None
+k8s_handler = None
+alert_handler = None
 try:
-    k8s_handler = KubernetesHandler()
     db = HealingDB()
+except Exception as e:
+    logger.exception("Failed to initialize database: %s", e)
+
+if KubernetesHandler is not None:
+    try:
+        k8s_handler = KubernetesHandler()
+    except Exception as e:
+        logger.warning("Kubernetes integration is unavailable: %s", e)
+else:
+    logger.warning("Kubernetes client is unavailable: %s", K8S_IMPORT_ERROR)
+
+if db is not None and k8s_handler is not None:
     alert_handler = AlertHandler(k8s_handler, db)
     logger.info("Initialized Kubernetes handler and database")
-except Exception as e:
-    logger.error(f"Failed to initialize handlers: {e}")
-    k8s_handler = None
-    db = None
-    alert_handler = None
+elif db is not None:
+    logger.info("Initialized local dashboard and database; healing is disabled")
 
 
 # HTML template for dashboard
@@ -285,13 +303,29 @@ def dashboard():
 
 @app.route('/health', methods=['GET'])
 def health():
-    """Health check endpoint."""
+    """Liveness endpoint: the process is healthy when its database is usable."""
+    database_ready = db is not None
+    integration_ready = alert_handler is not None
+    status = 'unhealthy' if not database_ready else ('healthy' if integration_ready else 'degraded')
     return jsonify({
-        'status': 'healthy',
+        'status': status,
         'timestamp': datetime.utcnow().isoformat(),
         'k8s_handler': k8s_handler is not None,
-        'db': db is not None
-    })
+        'db': database_ready,
+        'healing_enabled': integration_ready,
+    }), (200 if database_ready else 503)
+
+
+@app.route('/ready', methods=['GET'])
+def ready():
+    """Readiness endpoint: only accept alerts when healing is configured."""
+    ready_to_heal = db is not None and alert_handler is not None
+    return jsonify({
+        'status': 'ready' if ready_to_heal else 'not_ready',
+        'db': db is not None,
+        'k8s_handler': k8s_handler is not None,
+        'healing_enabled': ready_to_heal,
+    }), (200 if ready_to_heal else 503)
 
 
 @app.route('/webhook', methods=['POST'])
@@ -300,11 +334,14 @@ def webhook():
     Webhook endpoint for Alertmanager.
     Receives Prometheus alerts and triggers healing actions.
     """
-    if not alert_handler:
-        return jsonify({'error': 'Alert handler not initialized'}), 500
-    
     try:
-        alert_data = request.get_json()
+        if not request.is_json:
+            return jsonify({'error': 'Content-Type must be application/json'}), 400
+        alert_data = request.get_json(silent=True)
+        if not isinstance(alert_data, dict):
+            return jsonify({'error': 'Request body must be a JSON object'}), 400
+        if not alert_handler:
+            return jsonify({'error': 'Kubernetes healing is unavailable'}), 503
         logger.info(f"Received alert webhook: {alert_data}")
         
         result = alert_handler.process_alert(alert_data)

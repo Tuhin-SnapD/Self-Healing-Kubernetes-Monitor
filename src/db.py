@@ -8,7 +8,12 @@ from datetime import datetime
 from typing import List, Dict, Optional
 import os
 
-DB_PATH = os.getenv('DB_PATH', '/data/healing_history.db')
+DEFAULT_DB_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    'data',
+    'healing_history.db',
+)
+DB_PATH = os.getenv('DB_PATH', DEFAULT_DB_PATH)
 
 
 class HealingDB:
