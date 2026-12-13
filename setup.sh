@@ -48,13 +48,17 @@ kubectl apply -f k8s-manifests/namespace.yaml
 kubectl apply -f k8s-manifests/rbac.yaml
 kubectl apply -f k8s-manifests/deployment.yaml
 kubectl apply -f k8s-manifests/prometheus-deployment.yaml
+kubectl apply -f k8s-manifests/kube-state-metrics.yaml
 kubectl apply -f k8s-manifests/alertmanager-deployment.yaml
+kubectl apply -f k8s-manifests/grafana-provisioning.yaml
+kubectl create configmap grafana-dashboards --namespace monitoring --from-file=dashboard.json=grafana/dashboard.json --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f k8s-manifests/grafana-deployment.yaml
 
 echo ""
 echo "⏳ Waiting for deployments to be ready..."
 kubectl wait --for=condition=available --timeout=300s deployment/self-healing-monitor -n monitoring || true
 kubectl wait --for=condition=available --timeout=300s deployment/prometheus -n monitoring || true
+kubectl wait --for=condition=available --timeout=300s deployment/kube-state-metrics -n monitoring || true
 kubectl wait --for=condition=available --timeout=300s deployment/alertmanager -n monitoring || true
 kubectl wait --for=condition=available --timeout=300s deployment/grafana -n monitoring || true
 

@@ -2,10 +2,14 @@
 Alert handler module for processing Prometheus alerts.
 Handles incoming webhook alerts from Alertmanager.
 """
+from __future__ import annotations
+
 import logging
-from typing import Dict, Optional
-from .k8s_handler import KubernetesHandler
+from typing import Dict, Optional, TYPE_CHECKING
 from .db import HealingDB
+
+if TYPE_CHECKING:
+    from .k8s_handler import KubernetesHandler
 
 logger = logging.getLogger(__name__)
 

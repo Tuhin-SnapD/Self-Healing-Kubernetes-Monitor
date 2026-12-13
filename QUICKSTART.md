@@ -11,6 +11,18 @@ Before you begin, ensure you have:
 - Docker installed and running
 - `kubectl` access to your cluster
 
+To run the dashboard locally before setting up a cluster:
+
+```powershell
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+.\start_app.ps1
+```
+
+Open http://127.0.0.1:5000. Start Minikube first (`minikube start`) to enable
+Kubernetes healing from the local app.
+
 ## Step 1: Clone and Navigate
 
 ```bash
@@ -61,7 +73,10 @@ kubectl apply -f k8s-manifests/deployment.yaml
 
 # Deploy monitoring stack
 kubectl apply -f k8s-manifests/prometheus-deployment.yaml
+kubectl apply -f k8s-manifests/kube-state-metrics.yaml
 kubectl apply -f k8s-manifests/alertmanager-deployment.yaml
+kubectl apply -f k8s-manifests/grafana-provisioning.yaml
+kubectl create configmap grafana-dashboards --namespace monitoring --from-file=dashboard.json=grafana/dashboard.json --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f k8s-manifests/grafana-deployment.yaml
 ```
 
@@ -89,6 +104,7 @@ kubectl get pods -n monitoring
 You should see:
 - `self-healing-monitor-xxx`
 - `prometheus-xxx`
+- `kube-state-metrics-xxx`
 - `alertmanager-xxx`
 - `grafana-xxx`
 

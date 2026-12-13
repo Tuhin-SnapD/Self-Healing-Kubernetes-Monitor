@@ -45,13 +45,17 @@ kubectl apply -f k8s-manifests/namespace.yaml
 kubectl apply -f k8s-manifests/rbac.yaml
 kubectl apply -f k8s-manifests/deployment.yaml
 kubectl apply -f k8s-manifests/prometheus-deployment.yaml
+kubectl apply -f k8s-manifests/kube-state-metrics.yaml
 kubectl apply -f k8s-manifests/alertmanager-deployment.yaml
+kubectl apply -f k8s-manifests/grafana-provisioning.yaml
+kubectl create configmap grafana-dashboards --namespace monitoring --from-file=dashboard.json=grafana/dashboard.json --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f k8s-manifests/grafana-deployment.yaml
 
 Write-Host ""
 Write-Host "⏳ Waiting for deployments to be ready..." -ForegroundColor Yellow
 kubectl wait --for=condition=available --timeout=300s deployment/self-healing-monitor -n monitoring 2>$null
 kubectl wait --for=condition=available --timeout=300s deployment/prometheus -n monitoring 2>$null
+kubectl wait --for=condition=available --timeout=300s deployment/kube-state-metrics -n monitoring 2>$null
 kubectl wait --for=condition=available --timeout=300s deployment/alertmanager -n monitoring 2>$null
 kubectl wait --for=condition=available --timeout=300s deployment/grafana -n monitoring 2>$null
 

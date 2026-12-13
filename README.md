@@ -1,541 +1,240 @@
-# 🔄 Self-Healing Kubernetes Monitor
+# Self-Healing Kubernetes Monitor
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![Kubernetes](https://img.shields.io/badge/kubernetes-1.20+-326CE5.svg?logo=kubernetes)](https://kubernetes.io/)
+A single-cluster service that receives Prometheus alerts, inspects the affected
+Kubernetes workload, performs a configured recovery action, and records the result
+in SQLite. It includes a Flask dashboard, a Prometheus and Alertmanager setup, and
+a local Minikube workflow for development.
 
-An intelligent, automated Kubernetes monitoring and self-healing system that detects pod and service issues using Prometheus metrics and automatically takes corrective actions to restore cluster health.
+## Screenshots
 
-## 📋 Overview
+### Dashboard
 
-The **Self-Healing Kubernetes Monitor** is a production-ready DevOps solution that combines Prometheus metrics collection, Grafana visualization, and Python-based automation to create an autonomous cluster management system. When issues are detected (pod crashes, high CPU/memory usage, service unavailability), the system automatically attempts to heal the cluster by restarting pods, scaling deployments, or rolling back to stable versions.
+![Self-Healing Kubernetes Monitor dashboard](screenshots/dashboard-overview.png)
 
-### Key Features
+### Prometheus target health
 
-- 🔍 **Automated Issue Detection**: Monitors cluster health using Prometheus metrics
-- 🔄 **Self-Healing Actions**: Automatically restarts pods, scales deployments, or performs rollbacks
-- 📊 **Real-time Dashboard**: Beautiful web UI showing cluster health and healing history
-- 📝 **Action Logging**: SQLite database tracks all healing actions with timestamps and details
-- 🚨 **Alert Integration**: Seamless integration with Prometheus Alertmanager via webhooks
-- 🎯 **Multi-Strategy Healing**: Tries multiple healing strategies in order of preference
-- 📈 **Grafana Dashboards**: Pre-configured dashboards for cluster visualization
-- ☸️ **Kubernetes Native**: Deploys as a Kubernetes service with proper RBAC
+![Prometheus scrape targets and health](screenshots/prometheus-targets.png)
 
-## 🏗️ Architecture
+## Features
+
+- Alertmanager webhook receiver for firing alerts.
+- Kubernetes operations for restarting pods, scaling deployments, and rolling back
+  to a prior ReplicaSet revision.
+- Prometheus rules for pod restarts, pod readiness, and deployment replica health.
+- SQLite action history and statistics API.
+- Readiness and liveness endpoints suitable for Kubernetes probes.
+- Local dashboard mode when Kubernetes is not configured. Healing remains disabled
+  until the service can reach a cluster.
+
+## Architecture
 
 ```mermaid
-graph TB
-    subgraph "Kubernetes Cluster"
-        subgraph "Monitoring Stack"
-            P[Prometheus<br/>Metrics Collection]
-            A[Alertmanager<br/>Alert Routing]
-            G[Grafana<br/>Visualization]
-        end
-        
-        subgraph "Self-Healing Service"
-            SH[Self-Healing Monitor<br/>Flask API]
-            KH[K8s Handler<br/>Pod Operations]
-            AH[Alert Handler<br/>Healing Logic]
-            DB[(SQLite DB<br/>Action History)]
-        end
-        
-        subgraph "Application Pods"
-            APP1[App Pod 1]
-            APP2[App Pod 2]
-            APP3[App Pod N]
-        end
-    end
-    
-    P -->|Scrapes Metrics| APP1
-    P -->|Scrapes Metrics| APP2
-    P -->|Scrapes Metrics| APP3
-    P -->|Evaluates Rules| A
-    A -->|Sends Alerts| SH
-    SH -->|Processes| AH
-    AH -->|Executes Actions| KH
-    KH -->|Restarts/Scales| APP1
-    KH -->|Restarts/Scales| APP2
-    KH -->|Logs Actions| DB
-    SH -->|Serves Dashboard| G
-    P -->|Metrics| G
+flowchart LR
+    KSM[kube-state-metrics] --> P[Prometheus]
+    P --> A[Alertmanager]
+    A -->|POST /webhook| M[Monitor API]
+    M --> H[Healing handler]
+    H --> K[Kubernetes API]
+    H --> D[(SQLite history)]
+    D --> UI[Dashboard and JSON API]
+    P --> G[Grafana]
 ```
 
-### Component Overview
+## Quick start with Minikube
 
-1. **Prometheus**: Collects metrics from Kubernetes pods and services
-2. **Alertmanager**: Routes alerts to the self-healing service via webhooks
-3. **Self-Healing Monitor**: Flask application that processes alerts and triggers healing actions
-4. **Kubernetes Handler**: Python client for performing pod/deployment operations
-5. **Alert Handler**: Implements healing strategies and decision logic
-6. **SQLite Database**: Stores all healing actions and cluster health history
-7. **Grafana**: Provides visualization dashboards for cluster metrics
+### Requirements
 
-## 🚀 Quick Start
+- Windows, macOS, or Linux.
+- Docker Desktop or another supported Minikube driver.
+- Minikube and `kubectl`.
+- Python 3.11 or newer for local development and the test suite.
 
-### Prerequisites
+For installation help, see the [Minikube start guide](https://minikube.sigs.k8s.io/docs/start/).
 
-- Kubernetes cluster (v1.20+)
-- `kubectl` configured to access your cluster
-- Docker (for building images)
-- Python 3.11+ (for local development)
+### 1. Start a local cluster
 
-### Installation
+From the repository root:
 
-#### 1. Clone the Repository
-
-```bash
-git clone https://github.com/yourusername/self-healing-k8s-monitor.git
-cd self-healing-k8s-monitor
+```powershell
+minikube start --profile=self-healing --driver=docker --cpus=2 --memory=4096
+kubectl config use-context self-healing
+kubectl get nodes
 ```
 
-#### 2. Build the Docker Image
+The cluster profile is named `self-healing`. Starting Minikube again resumes the
+same cluster; `minikube stop --profile=self-healing` stops it without deleting its
+data.
 
-```bash
+### 2. Build and load the app image
+
+```powershell
 docker build -t self-healing-monitor:latest .
+minikube image load self-healing-monitor:latest --profile=self-healing
 ```
 
-#### 3. Load Image to Cluster (for local clusters like minikube/kind)
+### 3. Deploy the application and monitoring stack
 
-```bash
-# For minikube
-minikube image load self-healing-monitor:latest
-
-# For kind
-kind load docker-image self-healing-monitor:latest
-```
-
-#### 4. Deploy to Kubernetes
-
-```bash
-# Create namespace
+```powershell
 kubectl apply -f k8s-manifests/namespace.yaml
-
-# Create RBAC permissions
 kubectl apply -f k8s-manifests/rbac.yaml
-
-# Deploy self-healing monitor
 kubectl apply -f k8s-manifests/deployment.yaml
-
-# Deploy Prometheus
 kubectl apply -f k8s-manifests/prometheus-deployment.yaml
-
-# Deploy Alertmanager
+kubectl apply -f k8s-manifests/kube-state-metrics.yaml
 kubectl apply -f k8s-manifests/alertmanager-deployment.yaml
-
-# Deploy Grafana
+kubectl apply -f k8s-manifests/grafana-provisioning.yaml
+kubectl create configmap grafana-dashboards --namespace monitoring --from-file=dashboard.json=grafana/dashboard.json --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f k8s-manifests/grafana-deployment.yaml
 ```
 
-#### 5. Access the Services
+Wait for the workloads to become ready:
 
-```bash
-# Port-forward to access the dashboard
+```powershell
+kubectl get pods -n monitoring -w
+```
+
+In separate terminals, forward the services you want to view:
+
+```powershell
 kubectl port-forward -n monitoring svc/self-healing-monitor 5000:5000
-
-# Access Prometheus
 kubectl port-forward -n monitoring svc/prometheus 9090:9090
-
-# Access Grafana
 kubectl port-forward -n monitoring svc/grafana 3000:3000
 ```
 
-- **Self-Healing Dashboard**: http://localhost:5000
-- **Prometheus UI**: http://localhost:9090
-- **Grafana**: http://localhost:3000 (admin/admin)
+| Service | Local URL | Local credentials |
+| --- | --- | --- |
+| Monitor dashboard | http://localhost:5000 | None |
+| Prometheus | http://localhost:9090 | None |
+| Grafana | http://localhost:3000 | `admin` / `admin` |
 
-## 📖 Usage
+The Grafana credentials in the sample manifest are for a local development cluster.
+Replace them with a Kubernetes Secret before using the manifest in a shared cluster.
+The Prometheus datasource and Kubernetes overview dashboard are provisioned from the
+files in `grafana/` when Grafana starts.
 
-### Monitoring Alerts
+### 4. Verify the deployment
 
-The system automatically monitors for the following alert types:
-
-- **PodCrashLooping**: Pods restarting repeatedly
-- **HighCPUUsage**: CPU usage above 80% for 5+ minutes
-- **HighMemoryUsage**: Memory usage above 85% of limit
-- **PodNotReady**: Pods not in Running state
-- **DeploymentNoAvailableReplicas**: Deployments with 0 available replicas
-- **DeploymentReplicasMismatch**: Deployments with unavailable replicas
-
-### Healing Strategies
-
-When an alert is received, the system attempts healing in this order:
-
-1. **Pod Restart**: Delete the problematic pod (Kubernetes will recreate it)
-2. **Scale Deployment**: Increase replicas to handle load (for resource issues)
-3. **Rollback Deployment**: Revert to previous stable version (if restart fails)
-
-### Web Dashboard
-
-The dashboard provides:
-
-- **Statistics**: Total actions, success rate, issue breakdown
-- **Healing History**: Timeline of all healing actions with details
-- **Real-time Updates**: Auto-refreshes every 30 seconds
-
-### API Endpoints
-
-- `GET /` - Web dashboard
-- `GET /health` - Health check endpoint
-- `POST /webhook` - Alertmanager webhook receiver
-- `GET /api/history?limit=100` - Get healing history (JSON)
-- `GET /api/stats` - Get statistics (JSON)
-
-## 🔧 Configuration
-
-### Environment Variables
-
-- `PORT`: Server port (default: 5000)
-- `DB_PATH`: SQLite database path (default: /data/healing_history.db)
-- `DEBUG`: Enable debug mode (default: false)
-
-### Prometheus Alert Rules
-
-Edit `prometheus/alert-rules.yml` to customize alert thresholds and conditions.
-
-### Alertmanager Configuration
-
-Edit `prometheus/alertmanager.yml` to modify alert routing and receivers.
-
-## 📊 Sample Output
-
-### Dashboard Preview
-
-The web dashboard displays:
-
-```
-┌─────────────────────────────────────────────────────────┐
-│  🔄 Self-Healing Kubernetes Monitor                    │
-│  Automated cluster health monitoring and healing system │
-└─────────────────────────────────────────────────────────┘
-
-┌──────────────┬──────────────┬──────────────┬──────────────┐
-│ Total Actions│  Successful  │    Failed    │ Success Rate │
-│     42       │      38      │      4       │    90.5%     │
-└──────────────┴──────────────┴──────────────┴──────────────┘
-
-Healing History:
-┌─────────────────────┬──────────────────┬─────────────┬──────────────┐
-│ Timestamp           │ Alert            │ Pod         │ Action       │
-├─────────────────────┼──────────────────┼─────────────┼──────────────┤
-│ 2024-01-15 10:23:45 │ PodCrashLooping  │ app-pod-123 │ restart_pod  │
-│ 2024-01-15 10:15:12 │ HighCPUUsage     │ api-pod-456 │ scale_deploy │
-│ 2024-01-15 09:58:33 │ HighMemoryUsage  │ web-pod-789 │ restart_pod  │
-└─────────────────────┴──────────────────┴─────────────┴──────────────┘
+```powershell
+kubectl get pods,pvc -n monitoring
+curl.exe http://localhost:5000/health
+curl.exe http://localhost:5000/ready
 ```
 
-### Example Alert Processing
+`/health` reports whether the app process and database are available. `/ready`
+returns success only when the app can also reach Kubernetes and accept healing work.
+Check Prometheus **Status → Targets** to confirm that `kube-state-metrics` is up.
 
-```json
-{
-  "version": "4",
-  "status": "firing",
-  "alerts": [
-    {
-      "status": "firing",
-      "labels": {
-        "alertname": "PodCrashLooping",
-        "namespace": "default",
-        "pod": "my-app-7d8f9"
-      },
-      "annotations": {
-        "summary": "Pod my-app-7d8f9 is crash looping",
-        "description": "Pod has restarted 5 times in the last 5 minutes"
-      }
-    }
-  ]
-}
+## Run the dashboard without a cluster
+
+This mode is useful for UI and API development. It does not execute healing actions.
+
+```powershell
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+.\start_app.ps1
 ```
 
-**Healing Action Taken:**
-1. Detected `PodCrashLooping` alert
-2. Identified pod: `my-app-7d8f9` in namespace `default`
-3. Action: Deleted pod (Kubernetes recreated it)
-4. Status: Success
-5. Logged to database
+Open http://127.0.0.1:5000. Without a cluster, `/health` reports `degraded`,
+`/ready` returns `503`, and `/webhook` returns `503` for valid alert payloads.
+The dashboard, database history, and statistics API remain available.
 
-## 🧪 Testing
-
-The application has been thoroughly tested with comprehensive unit tests and integration tests. All tests demonstrate 100% pass rates across all components.
-
-### Test Results Summary
-
-**Unit Tests: 20/20 Passed (100%)**
-- Database operations: 5/5 tests passed
-- Alert handler logic: 5/5 tests passed
-- Flask API endpoints: 6/6 tests passed
-- Error handling: 2/2 tests passed
-- Integration tests: 2/2 tests passed
-
-**Manual Integration Tests: 6/6 Passed (100%)**
-- Health check endpoint: ✅ PASS
-- Dashboard endpoint: ✅ PASS
-- API stats endpoint: ✅ PASS
-- API history endpoint: ✅ PASS
-- Webhook endpoint (valid alert): ✅ PASS
-- Webhook endpoint (invalid JSON): ✅ PASS
-
-### Running Tests
-
-#### Automated Unit Tests
+On macOS or Linux, the equivalent local startup is:
 
 ```bash
-# Run comprehensive test suite
+python3 -m venv venv
+source venv/bin/activate
+python -m pip install -r requirements.txt
+python -m src.main
+```
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `5000` | HTTP listener port. |
+| `DB_PATH` | `data/healing_history.db` in the repository | SQLite database location. The Kubernetes manifest uses `/data/healing_history.db`. |
+| `DEBUG` | `false` | Enables Flask debug mode for local development only. |
+| `WEB_CONCURRENCY` | `2` | Gunicorn worker count in the container. |
+| `GUNICORN_THREADS` | `4` | Gunicorn threads per worker. |
+| `KUBECONFIG` | Kubernetes client default | Optional kubeconfig path for local cluster access. In-cluster credentials are preferred in Kubernetes. |
+
+The Kubernetes deployment stores the SQLite file on a 1 GiB persistent volume claim.
+The application is configured as a single replica because SQLite is not a shared,
+multi-writer database.
+
+## HTTP API
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/` | Dashboard. |
+| `GET` | `/health` | Liveness status and component state. |
+| `GET` | `/ready` | Readiness status; requires working Kubernetes integration. |
+| `POST` | `/webhook` | Alertmanager JSON webhook. |
+| `GET` | `/api/history?limit=100` | Recent healing actions. |
+| `GET` | `/api/stats` | Action totals, success rate, and issue counts. |
+
+The webhook expects an Alertmanager payload with `status: "firing"` and an `alerts`
+array. Each alert should include `labels.alertname`, `labels.namespace`, and either
+`labels.pod` or `labels.deployment` for the relevant operation.
+
+## Healing behavior
+
+The handler chooses actions from the alert labels and available target information:
+
+1. Restart a named pod by deleting it so its controller can recreate it.
+2. For resource alerts with a deployment label, increase the replica count by one.
+3. If earlier actions fail and a deployment is known, restore the prior ReplicaSet
+   pod template.
+
+Every attempt is recorded in the healing history. Review these actions and tune the
+policy before connecting the service to workloads where automatic restarts, scaling,
+or rollbacks could affect users.
+
+The bundled Prometheus rules use kube-state-metrics and cover pod restarts, pod
+readiness, and deployment replica health. The included rules do not collect CPU or
+memory usage; add a compatible container metrics source and alert rules if those
+signals are required.
+
+## Tests
+
+Install the requirements, then run the repository's unit and API checks:
+
+```powershell
 python test_comprehensive.py
 ```
 
-**Test Coverage:**
-- ✅ Database initialization and table creation
-- ✅ Logging healing actions with all metadata
-- ✅ Retrieving healing history with pagination
-- ✅ Statistics calculation (total, success, failure rates)
-- ✅ Cluster health metrics logging
-- ✅ Alert processing (firing vs resolved)
-- ✅ Issue type determination (crash loops, CPU, memory, latency)
-- ✅ Healing strategy ordering (restart → scale → rollback)
-- ✅ Pod restart operations
-- ✅ Deployment scaling operations
-- ✅ All Flask API endpoints (GET /, GET /health, POST /webhook, GET /api/history, GET /api/stats)
-- ✅ Error handling (missing labels, empty alerts, invalid JSON)
-- ✅ Edge cases and exception handling
+The suite covers SQLite operations, alert classification, healing strategy order,
+Flask endpoints, and error handling. `test_manual.py` and `test_webhook.py` exercise
+the live service; run them only when a local app is available.
 
-**Example Test Output:**
-```
-======================================================================
-TEST SUMMARY
-======================================================================
-Tests run: 20
-Successes: 20
-Failures: 0
-Errors: 0
-Success rate: 100.0%
-======================================================================
-Ran 20 tests in 0.962s
-OK
+## Repository layout
+
+```text
+src/                    Flask app, alert logic, Kubernetes client, SQLite store
+k8s-manifests/          App, RBAC, Prometheus, kube-state-metrics, Grafana, Alertmanager
+prometheus/              Prometheus scrape config and alert rules
+grafana/                 Dashboard definition
+screenshots/             README product screenshots
+Dockerfile               Non-root Gunicorn container
+requirements.txt         Python dependencies
 ```
 
-#### Manual Integration Tests
+## Production hardening
 
-```bash
-# Ensure the server is running first
-python -m src.main
+The manifests are a starting point for a single-cluster deployment. Before using
+them with production workloads:
 
-# In another terminal, run integration tests
-python test_manual.py
-```
+- Put TLS and authentication in front of the webhook and dashboard; do not expose
+  the unauthenticated webhook to an untrusted network.
+- Scope the self-healing ClusterRole to only the namespaces and resources that the
+  service is expected to manage.
+- Replace the sample Grafana password and the `latest` image tags with managed
+  secrets and pinned, reviewed image versions.
+- Back up the persistent volume and plan a database migration if action volume or
+  retention grows beyond a single-node SQLite workload.
+- Add action limits, audit procedures, and alert-specific policy before enabling
+  automated scaling or rollback in production.
 
-**Integration Test Evidence:**
+## License
 
-1. **Health Check Endpoint** (`GET /health`)
-   ```json
-   {
-     "status": "healthy",
-     "timestamp": "2025-11-13T15:51:46.130967",
-     "k8s_handler": false,
-     "db": false
-   }
-   ```
-   ✅ All required fields present and valid
-
-2. **Dashboard Endpoint** (`GET /`)
-   - Status Code: 200
-   - Content Length: 5,350 bytes
-   - Contains: "Self-Healing Kubernetes Monitor", "Total Actions", "Healing History"
-   ✅ All UI elements rendered correctly
-
-3. **API Stats Endpoint** (`GET /api/stats`)
-   ```json
-   {
-     "total_actions": 0,
-     "successful_actions": 0,
-     "failed_actions": 0,
-     "success_rate": 0.0,
-     "issue_breakdown": {}
-   }
-   ```
-   ✅ Returns proper statistics structure
-
-4. **API History Endpoint** (`GET /api/history`)
-   ```json
-   {
-     "history": []
-   }
-   ```
-   ✅ Returns history array with proper structure
-
-5. **Webhook Endpoint** (`POST /webhook`)
-   - Accepts valid Alertmanager webhook format
-   - Processes firing alerts correctly
-   - Handles invalid JSON gracefully (returns 500 with error)
-   ✅ Webhook integration working as expected
-
-### Test Alert Webhook
-
-You can test the webhook endpoint manually using curl or the provided test script:
-
-```bash
-# Using curl
-curl -X POST http://localhost:5000/webhook \
-  -H "Content-Type: application/json" \
-  -d '{
-    "version": "4",
-    "status": "firing",
-    "alerts": [{
-      "status": "firing",
-      "labels": {
-        "alertname": "PodCrashLooping",
-        "namespace": "default",
-        "pod": "test-pod"
-      },
-      "annotations": {
-        "summary": "Test alert"
-      }
-    }]
-  }'
-```
-
-```bash
-# Using the provided test script
-python test_webhook.py
-```
-
-**Expected Response:**
-```json
-{
-  "status": "processed",
-  "result": {
-    "processed": true,
-    "actions_taken": [...],
-    "errors": []
-  },
-  "timestamp": "2025-11-13T15:51:54.306547Z"
-}
-```
-
-### Test Evidence Details
-
-#### Database Tests
-- ✅ **Database Initialization**: Tables created successfully on first run
-- ✅ **Logging Actions**: All healing actions logged with full metadata
-- ✅ **History Retrieval**: Pagination works correctly (limit parameter)
-- ✅ **Statistics**: Accurate calculation of success rates and issue breakdowns
-- ✅ **Cluster Health**: Health metrics stored and retrievable
-
-#### Alert Handler Tests
-- ✅ **Alert Processing**: Firing alerts processed, resolved alerts skipped
-- ✅ **Issue Type Detection**: Correctly identifies crash loops, CPU, memory, latency issues
-- ✅ **Healing Strategy Order**: Tries restart → scale → rollback in correct sequence
-- ✅ **Pod Restart**: Successfully mocks pod deletion/restart
-- ✅ **Deployment Scaling**: Correctly scales deployments up when needed
-- ✅ **Error Handling**: Gracefully handles missing labels and invalid data
-
-#### API Endpoint Tests
-- ✅ **Health Check**: Returns service status and component initialization state
-- ✅ **Dashboard**: Renders HTML with all statistics and history
-- ✅ **Webhook**: Processes Alertmanager webhooks correctly
-- ✅ **API History**: Returns JSON history with pagination
-- ✅ **API Stats**: Returns JSON statistics
-- ✅ **Error Handling**: Returns appropriate error codes for invalid requests
-
-#### Error Handling Tests
-- ✅ **Empty Alert List**: Handles alerts array with no items
-- ✅ **Missing Labels**: Processes alerts without required labels gracefully
-- ✅ **Invalid JSON**: Returns error status for malformed requests
-- ✅ **Database Errors**: Handles database connection failures
-
-### Local Development
-
-```bash
-# Install dependencies
-pip install -r requirements.txt
-
-# Set up kubeconfig (if testing K8s integration)
-export KUBECONFIG=~/.kube/config
-
-# Run locally
-python -m src.main
-
-# Run tests
-python test_comprehensive.py
-python test_manual.py
-```
-
-## 📁 Project Structure
-
-```
-self-healing-k8s-monitor/
-├── src/
-│   ├── __init__.py
-│   ├── main.py              # Flask application and webhook handler
-│   ├── k8s_handler.py       # Kubernetes operations (restart, scale, rollback)
-│   ├── alert_handler.py     # Alert processing and healing logic
-│   └── db.py                # SQLite database operations
-├── prometheus/
-│   ├── prometheus.yml       # Prometheus configuration
-│   ├── alert-rules.yml      # Alert rules definitions
-│   └── alertmanager.yml     # Alertmanager configuration
-├── grafana/
-│   └── dashboard.json       # Grafana dashboard configuration
-├── k8s-manifests/
-│   ├── namespace.yaml       # Monitoring namespace
-│   ├── rbac.yaml            # RBAC permissions
-│   ├── deployment.yaml      # Self-healing monitor deployment
-│   ├── prometheus-deployment.yaml
-│   ├── alertmanager-deployment.yaml
-│   └── grafana-deployment.yaml
-├── Dockerfile               # Container image definition
-├── requirements.txt         # Python dependencies
-├── .gitignore
-└── README.md               # This file
-```
-
-## 🔐 Security Considerations
-
-- The service uses Kubernetes RBAC with minimal required permissions
-- Service account is scoped to specific namespaces (configurable)
-- Database is stored in a persistent volume (recommended for production)
-- Webhook endpoint should be secured with authentication in production
-- Consider using TLS for all internal communications
-
-## 🚧 Future Enhancements
-
-- [ ] Support for StatefulSets and DaemonSets
-- [ ] Machine learning-based anomaly detection
-- [ ] Integration with external notification systems (Slack, PagerDuty)
-- [ ] Multi-cluster support
-- [ ] Custom healing strategies via configuration
-- [ ] Metrics export to external monitoring systems
-- [ ] Webhook authentication and rate limiting
-- [ ] Support for custom resource definitions (CRDs)
-- [ ] Advanced rollback strategies (canary, blue-green)
-- [ ] Cost optimization features (right-sizing recommendations)
-
-## 🤝 Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
-## 📝 License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## 🙏 Acknowledgments
-
-- Prometheus and Alertmanager teams for excellent monitoring tools
-- Kubernetes community for the robust Python client library
-- Grafana for beautiful visualization capabilities
-
-## 📧 Contact
-
-For questions, issues, or contributions, please open an issue on GitHub.
-
----
-
-**Built with ❤️ for the DevOps community**
-
-*Making Kubernetes clusters self-healing, one pod at a time.*
-
+This project is licensed under the MIT License. See [LICENSE](LICENSE).
