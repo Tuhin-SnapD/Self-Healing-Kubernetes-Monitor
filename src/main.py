@@ -56,6 +56,84 @@ elif db is not None:
     logger.info("Initialized local dashboard and database; healing is disabled")
 
 
+def _get_live_cluster_overview():
+    """Read a small, current workload snapshot from the Kubernetes API."""
+    if k8s_handler is None:
+        return None
+
+    try:
+        pods = k8s_handler.v1.list_pod_for_all_namespaces(_request_timeout=1).items
+        deployments = k8s_handler.apps_v1.list_deployment_for_all_namespaces(
+            _request_timeout=1
+        ).items
+        namespaces = k8s_handler.v1.list_namespace(_request_timeout=1).items
+    except Exception as exc:
+        logger.warning("Could not load live cluster overview: %s", exc)
+        return None
+
+    pod_rows = []
+    total_restarts = 0
+    for pod in pods:
+        expected_containers = len(pod.spec.containers or [])
+        pod_status = pod.status
+        container_statuses = pod_status.container_statuses or []
+        ready_containers = sum(1 for container in container_statuses if container.ready)
+        restart_count = sum(container.restart_count or 0 for container in container_statuses)
+        phase = pod_status.phase or 'Unknown'
+        is_ready = (
+            phase == 'Running'
+            and expected_containers > 0
+            and ready_containers == expected_containers
+        )
+
+        if pod.metadata.deletion_timestamp:
+            display_status = 'Terminating'
+        elif phase == 'Running' and not is_ready:
+            display_status = 'Not ready'
+        else:
+            display_status = phase
+
+        total_restarts += restart_count
+        pod_rows.append({
+            'name': pod.metadata.name,
+            'namespace': pod.metadata.namespace,
+            'status': display_status,
+            'ready': is_ready,
+            'ready_containers': ready_containers,
+            'total_containers': expected_containers,
+            'restart_count': restart_count,
+            'node': pod.spec.node_name or 'Unassigned',
+        })
+
+    pod_rows.sort(
+        key=lambda row: (
+            row['ready'], -row['restart_count'], row['namespace'], row['name']
+        )
+    )
+    deployment_count = len(deployments)
+    ready_deployments = sum(
+        1 for deployment in deployments
+        if (deployment.status.ready_replicas or 0) >= (deployment.spec.replicas or 0)
+    )
+    attention_pods = sum(
+        1 for pod in pod_rows
+        if pod['status'] in {'Not ready', 'Pending', 'Failed', 'Unknown', 'Terminating'}
+    )
+
+    return {
+        'updated_at': datetime.utcnow().isoformat(timespec='seconds') + 'Z',
+        'pod_count': len(pods),
+        'ready_pods': sum(1 for pod in pod_rows if pod['ready']),
+        'attention_pods': attention_pods,
+        'restart_count': total_restarts,
+        'deployment_count': deployment_count,
+        'ready_deployments': ready_deployments,
+        'namespace_count': sum(1 for namespace in namespaces if namespace.status.phase == 'Active'),
+        'node_count': len({pod.spec.node_name for pod in pods if pod.spec.node_name}),
+        'pods': pod_rows[:10],
+    }
+
+
 @app.route('/')
 def dashboard():
     """Render the main dashboard."""
@@ -95,6 +173,7 @@ def _render_dashboard(stats, history):
         'dashboard.html',
         stats=stats,
         history=history,
+        cluster_overview=_get_live_cluster_overview(),
         kubernetes_connected=k8s_handler is not None,
         database_ready=db is not None,
         healing_enabled=alert_handler is not None,
@@ -183,6 +262,7 @@ def api_stats():
     
     try:
         stats = db.get_statistics()
+        stats['cluster'] = _get_live_cluster_overview()
         return jsonify(stats), 200
     except Exception as e:
         logger.error(f"Error getting stats: {e}")
