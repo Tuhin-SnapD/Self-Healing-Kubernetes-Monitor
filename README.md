@@ -5,6 +5,13 @@ Kubernetes workload, performs a configured recovery action, and records the resu
 in SQLite. It includes a Flask dashboard, a Prometheus and Alertmanager setup, and
 a local Minikube workflow for development.
 
+[![CI](https://github.com/Tuhin-SnapD/Self-Healing-Kubernetes-Monitor/actions/workflows/central-ci.yml/badge.svg)](https://github.com/Tuhin-SnapD/Self-Healing-Kubernetes-Monitor/actions/workflows/central-ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](requirements.txt)
+[![Status](https://img.shields.io/badge/status-single--cluster-orange.svg)](#configuration)
+
+> **Status:** single-cluster and alert-driven. Alertmanager posts a Prometheus alert to this service, which inspects the affected workload through the Kubernetes API, performs a configured action (restart pods, scale a deployment, roll back a rollout), and records the outcome in SQLite. The dashboard reads live inventory from the cluster; healing history comes from recorded actions. There is no multi-cluster routing.
+
 ## Screenshots
 
 The operator view brings live Kubernetes pod health, deployment readiness, container
