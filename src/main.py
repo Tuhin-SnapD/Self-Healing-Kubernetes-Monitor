@@ -4,6 +4,7 @@ Provides webhook endpoint for Alertmanager and web dashboard.
 """
 import os
 import logging
+import secrets
 from flask import Flask, request, jsonify, render_template
 from datetime import datetime
 try:
@@ -207,13 +208,52 @@ def ready():
     }), (200 if ready_to_heal else 503)
 
 
+def _webhook_token_from_request():
+    """Read the shared secret from X-Webhook-Token or a Bearer Authorization header."""
+    token = request.headers.get('X-Webhook-Token')
+    if token:
+        return token.strip()
+    auth = request.headers.get('Authorization', '')
+    if auth.lower().startswith('bearer '):
+        return auth[7:].strip()
+    return ''
+
+
+def _authorized_webhook_request():
+    """Return (ok, error_response). Fails closed when no secret is configured.
+
+    This endpoint deletes pods, scales deployments and rolls back releases, so an
+    unauthenticated POST is a remote control for the cluster. If WEBHOOK_TOKEN is
+    not set we refuse every request rather than run open.
+    """
+    expected = os.environ.get('WEBHOOK_TOKEN', '').strip()
+    if not expected:
+        logger.error("WEBHOOK_TOKEN is not set; refusing webhook requests")
+        return False, (jsonify({
+            'error': 'Webhook authentication is not configured',
+            'timestamp': datetime.utcnow().isoformat()
+        }), 503)
+    supplied = _webhook_token_from_request()
+    if not supplied or not secrets.compare_digest(supplied, expected):
+        logger.warning("Rejected webhook request with a missing or invalid token")
+        return False, (jsonify({
+            'error': 'Unauthorized',
+            'timestamp': datetime.utcnow().isoformat()
+        }), 401)
+    return True, None
+
+
 @app.route('/webhook', methods=['POST'])
 def webhook():
     """
     Webhook endpoint for Alertmanager.
     Receives Prometheus alerts and triggers healing actions.
+    Requires the shared secret in WEBHOOK_TOKEN.
     """
     try:
+        ok, error_response = _authorized_webhook_request()
+        if not ok:
+            return error_response
         if not request.is_json:
             return jsonify({'error': 'Content-Type must be application/json'}), 400
         alert_data = request.get_json(silent=True)

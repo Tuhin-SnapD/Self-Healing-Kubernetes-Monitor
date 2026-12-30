@@ -203,6 +203,7 @@ python -m src.main
 | `WEB_CONCURRENCY` | `2` | Gunicorn worker count in the container. |
 | `GUNICORN_THREADS` | `4` | Gunicorn threads per worker. |
 | `KUBECONFIG` | Kubernetes client default | Optional kubeconfig path for local cluster access. In-cluster credentials are preferred in Kubernetes. |
+| `WEBHOOK_TOKEN` | none | Shared secret `/webhook` requires, sent as `X-Webhook-Token` or `Authorization: Bearer <token>`. When it is unset the webhook refuses every request with `503`. |
 
 The Kubernetes deployment stores the SQLite file on a 1 GiB persistent volume claim.
 The application is configured as a single replica because SQLite is not a shared,
@@ -303,8 +304,10 @@ requirements.txt         Python dependencies
 The manifests are a starting point for a single-cluster deployment. Before using
 them with production workloads:
 
-- Put TLS and authentication in front of the webhook and dashboard; do not expose
-  the unauthenticated webhook to an untrusted network.
+- Set `WEBHOOK_TOKEN` and configure Alertmanager's webhook receiver to send it as
+  `X-Webhook-Token`. The endpoint refuses every request while the variable is unset.
+- Put TLS in front of the webhook and dashboard, and keep the dashboard itself off
+  an untrusted network.
 - Scope the self-healing ClusterRole to only the namespaces and resources that the
   service is expected to manage.
 - Replace the sample Grafana password and the `latest` image tags with managed
