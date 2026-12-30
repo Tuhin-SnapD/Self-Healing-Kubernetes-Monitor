@@ -336,9 +336,11 @@ class TestFlaskAPI(unittest.TestCase):
             main_module.alert_handler = mock_alert_handler
             
             try:
+                os.environ['WEBHOOK_TOKEN'] = 'test-webhook-token'
                 response = self.app.post('/webhook',
                                         data=json.dumps(alert_data),
-                                        content_type='application/json')
+                                        content_type='application/json',
+                                        headers={'X-Webhook-Token': 'test-webhook-token'})
                 
                 # Should return 200 if handler is initialized
                 self.assertIn(response.status_code, [200, 500])
@@ -347,13 +349,19 @@ class TestFlaskAPI(unittest.TestCase):
                     self.assertIn('status', data)
             finally:
                 main_module.alert_handler = original_alert_handler
+                os.environ.pop('WEBHOOK_TOKEN', None)
     
     def test_webhook_endpoint_invalid_json(self):
         """Test webhook endpoint with invalid JSON."""
-        response = self.app.post('/webhook',
-                                data="invalid json",
-                                content_type='application/json')
-        
+        os.environ['WEBHOOK_TOKEN'] = 'test-webhook-token'
+        try:
+            response = self.app.post('/webhook',
+                                    data="invalid json",
+                                    content_type='application/json',
+                                    headers={'X-Webhook-Token': 'test-webhook-token'})
+        finally:
+            os.environ.pop('WEBHOOK_TOKEN', None)
+
         self.assertIn(response.status_code, [400, 500])
         if response.status_code in [400, 500]:
             try:
